@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Detector de Gestos → Arduino</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Exo+2:wght@300;600;800&display=swap');
+
+  :root {
+    --bg: #0a0a0f;
+    --panel: #10101a;
+    --border: #1e1e32;
+    --accent: #00ffe0;
+    --accent2: #ff3cac;
+    --text: #c8d6e5;
+    --dim: #4a5568;
+    --thumb:  #ff6b6b;
+    --index:  #ffd93d;
+    --middle: #6bcb77;
+    --ring:   #4d96ff;
+    --pinky:  #c77dff;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Exo 2', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    overflow-x: hidden;
+  }
+
+  /* Grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(0,255,224,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(0,255,224,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  header {
+    width: 100%;
+    padding: 24px 32px 16px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    border-bottom: 1px solid var(--border);
+    position: relative;
+    z-index: 1;
+  }
+
+  .logo {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--accent);
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    opacity: 0.7;
+  }
+
+  h1 {
+    font-size: clamp(18px, 3vw, 26px);
+    font-weight: 800;
+    letter-spacing: -0.5px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .status-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    background: var(--dim);
+    margin-left: auto;
+    transition: all 0.3s;
+    box-shadow: 0 0 0 transparent;
+  }
+  .status-dot.connected { background: var(--accent); box-shadow: 0 0 12px var(--accent); }
+  .status-dot.error { background: var(--accent2); box-shadow: 0 0 12px var(--accent2); }
+
+  .status-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--dim);
+    text-transform: uppercase;
+    letter-spacing: 2px;
+  }
+
+  main {
+    width: 100%;
+    max-width: 1100px;
+    padding: 24px 20px;
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    gap: 20px;
+    position: relative;
+    z-index: 1;
+  }
+
+  @media (max-width: 780px) {
+    main { grid-template-columns: 1fr; }
+  }
+
+  /* Camera panel */
+  .cam-panel {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .cam-panel-header {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--dim);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+
+  .rec-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--accent2);
+    animation: blink 1.2s infinite;
+  }
+  @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+
+  .cam-wrapper {
+    position: relative;
+    aspect-ratio: 4/3;
+    background: #000;
+  }
+
+  #videoEl {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1);
+    display: block;
+  }
+
+  #canvasEl {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    transform: scaleX(-1);
+  }
+
+  .cam-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(10,10,15,0.85);
+    flex-direction: column;
+    gap: 12px;
+    font-size: 14px;
+    color: var(--dim);
+    font-family: 'Share Tech Mono', monospace;
+    letter-spacing: 1px;
+  }
+
+  .cam-overlay.hidden { display: none; }
+
+  .scan-ring {
+    width: 80px; height: 80px;
+    border-radius: 50%;
+    border: 2px solid var(--accent);
+    border-top-color: transparent;
+    animation: spin 1s linear infinite;
+    opacity: 0.6;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Side panel */
+  .side-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+  }
+
+  .card-title {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 3px;
+    color: var(--dim);
+    text-transform: uppercase;
+    margin-bottom: 14px;
+  }
+
+  /* Finger LEDs */
+  .fingers-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .finger-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .finger-led {
+    width: 28px; height: 28px;
+    border-radius: 50%;
+    border: 2px solid var(--border);
+    transition: all 0.15s ease;
+    flex-shrink: 0;
+    position: relative;
+  }
+
+  .finger-led::after {
+    content: '';
+    position: absolute;
+    inset: 3px;
+    border-radius: 50%;
+    background: currentColor;
+    opacity: 0.15;
+    transition: opacity 0.15s;
+  }
+
+  .finger-led.on { border-color: currentColor; }
+  .finger-led.on::after { opacity: 1; }
+  .finger-led.on { filter: drop-shadow(0 0 8px currentColor); }
+
+  .finger-led[data-finger="0"] { color: var(--thumb); }
+  .finger-led[data-finger="1"] { color: var(--index); }
+  .finger-led[data-finger="2"] { color: var(--middle); }
+  .finger-led[data-finger="3"] { color: var(--ring); }
+  .finger-led[data-finger="4"] { color: var(--pinky); }
+
+  .finger-info { flex: 1; }
+  .finger-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .finger-pin {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--dim);
+  }
+
+  .finger-bit {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 18px;
+    font-weight: bold;
+    width: 20px;
+    text-align: center;
+    transition: color 0.15s;
+    color: var(--dim);
+  }
+
+  .finger-bit.on { color: var(--accent); }
+
+  /* Buttons */
+  .btn {
+    width: 100%;
+    padding: 11px 16px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text);
+    font-family: 'Exo 2', sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-transform: uppercase;
+  }
+
+  .btn:hover { background: rgba(255,255,255,0.05); border-color: var(--accent); color: var(--accent); }
+  .btn:active { transform: scale(0.98); }
+
+  .btn.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #000;
+    font-weight: 800;
+  }
+  .btn.primary:hover { background: #00ccb4; border-color: #00ccb4; color: #000; }
+
+  .btn.danger { border-color: var(--accent2); color: var(--accent2); }
+  .btn.danger:hover { background: rgba(255,60,172,0.1); }
+
+  .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+  /* Serial output */
+  .serial-log {
+    background: #070710;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--accent);
+    height: 80px;
+    overflow-y: auto;
+    line-height: 1.6;
+  }
+
+  .serial-log::-webkit-scrollbar { width: 4px; }
+  .serial-log::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .log-dim { color: var(--dim); }
+  .log-ok { color: #6bcb77; }
+  .log-err { color: var(--accent2); }
+
+  /* Data string display */
+  .data-string {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 28px;
+    font-weight: bold;
+    color: var(--accent);
+    text-align: center;
+    letter-spacing: 10px;
+    padding: 12px 0 4px;
+    text-shadow: 0 0 20px rgba(0,255,224,0.4);
+  }
+
+  .data-label {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--dim);
+    text-align: center;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+  }
+
+  /* Hand count badge */
+  .hand-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: rgba(0,255,224,0.08);
+    border: 1px solid rgba(0,255,224,0.2);
+    padding: 4px 10px;
+    border-radius: 20px;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    color: var(--accent);
+    margin-left: auto;
+  }
+
+  .fps-counter {
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 10px;
+    color: var(--dim);
+    padding: 4px 0;
+    text-align: right;
+  }
+
+  /* Instructions */
+  .wiring-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-top: 4px;
+  }
+
+  .wire-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+  }
+
+  .wire-dot {
+    width: 8px; height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <div class="logo">// GESTURE CTRL v1.0</div>
+    <h1>Detector de Gestos → Arduino</h1>
+  </div>
+  <div style="display:flex;align-items:center;gap:8px;margin-left:auto">
+    <span class="status-label" id="statusLabel">Desconectado</span>
+    <div class="status-dot" id="statusDot"></div>
+  </div>
+</header>
+
+<main>
+  <!-- Camera -->
+  <div class="cam-panel">
+    <div class="cam-panel-header">
+      <div class="rec-dot"></div>
+      CÂMERA AO VIVO
+      <div class="hand-badge" id="handBadge">✋ 0 mão</div>
+      <div class="fps-counter" id="fpsCounter">-- fps</div>
+    </div>
+    <div class="cam-wrapper">
+      <video id="videoEl" autoplay playsinline muted></video>
+      <canvas id="canvasEl"></canvas>
+      <div class="cam-overlay" id="camOverlay">
+        <div class="scan-ring"></div>
+        <span>Iniciando câmera...</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Side -->
+  <div class="side-panel">
+
+    <!-- Finger status -->
+    <div class="card">
+      <div class="card-title">// Estado dos dedos</div>
+      <div class="data-label">Sinal enviado ao Arduino</div>
+      <div class="data-string" id="dataString">- - - - -</div>
+      <div class="fingers-grid" style="margin-top:12px">
+        <div class="finger-row">
+          <div class="finger-led" data-finger="0" id="led0"></div>
+          <div class="finger-info"><div class="finger-name">Polegar</div><div class="finger-pin">Pino 2 (D2)</div></div>
+          <div class="finger-bit" id="bit0">0</div>
+        </div>
+        <div class="finger-row">
+          <div class="finger-led" data-finger="1" id="led1"></div>
+          <div class="finger-info"><div class="finger-name">Indicador</div><div class="finger-pin">Pino 3 (D3)</div></div>
+          <div class="finger-bit" id="bit1">0</div>
+        </div>
+        <div class="finger-row">
+          <div class="finger-led" data-finger="2" id="led2"></div>
+          <div class="finger-info"><div class="finger-name">Médio</div><div class="finger-pin">Pino 4 (D4)</div></div>
+          <div class="finger-bit" id="bit2">0</div>
+        </div>
+        <div class="finger-row">
+          <div class="finger-led" data-finger="3" id="led3"></div>
+          <div class="finger-info"><div class="finger-name">Anelar</div><div class="finger-pin">Pino 5 (D5)</div></div>
+          <div class="finger-bit" id="bit3">0</div>
+        </div>
+        <div class="finger-row">
+          <div class="finger-led" data-finger="4" id="led4"></div>
+          <div class="finger-info"><div class="finger-name">Mínimo</div><div class="finger-pin">Pino 6 (D6)</div></div>
+          <div class="finger-bit" id="bit4">0</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Serial control -->
+    <div class="card">
+      <div class="card-title">// Conexão Serial USB</div>
+      <div style="display:flex;flex-direction:column;gap:8px">
+        <button class="btn primary" id="btnConnect">⚡ Conectar Arduino</button>
+        <button class="btn danger" id="btnDisconnect" disabled>✕ Desconectar</button>
+      </div>
+      <div class="serial-log" id="serialLog" style="margin-top:12px">
+        <span class="log-dim">// Aguardando conexão...</span>
+      </div>
+    </div>
+
+    <!-- Wiring guide -->
+    <div class="card">
+      <div class="card-title">// Esquema de ligação</div>
+      <div class="wiring-grid">
+        <div class="wire-row"><div class="wire-dot" style="background:var(--thumb)"></div><span style="font-size:11px;color:var(--dim)">Polegar → D2</span></div>
+        <div class="wire-row"><div class="wire-dot" style="background:var(--index)"></div><span style="font-size:11px;color:var(--dim)">Indicador → D3</span></div>
+        <div class="wire-row"><div class="wire-dot" style="background:var(--middle)"></div><span style="font-size:11px;color:var(--dim)">Médio → D4</span></div>
+        <div class="wire-row"><div class="wire-dot" style="background:var(--ring)"></div><span style="font-size:11px;color:var(--dim)">Anelar → D5</span></div>
+        <div class="wire-row"><div class="wire-dot" style="background:var(--pinky)"></div><span style="font-size:11px;color:var(--dim)">Mínimo → D6</span></div>
+        <div class="wire-row"><div class="wire-dot" style="background:#555"></div><span style="font-size:11px;color:var(--dim)">GND → GND</span></div>
+      </div>
+      <div style="margin-top:10px;font-size:11px;color:var(--dim);font-family:'Share Tech Mono',monospace;line-height:1.6">
+        ⚠ Resistor 220Ω em série<br>com cada LED → GND
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<!-- MediaPipe -->
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+<script>
+// ============================================================
+//  ELEMENTOS DA UI
+// ============================================================
+const videoEl   = document.getElementById('videoEl');
+const canvasEl  = document.getElementById('canvasEl');
+const ctx       = canvasEl.getContext('2d');
+const overlay   = document.getElementById('camOverlay');
+const statusDot = document.getElementById('statusDot');
+const statusLabel = document.getElementById('statusLabel');
+const btnConnect  = document.getElementById('btnConnect');
+const btnDisconnect = document.getElementById('btnDisconnect');
+const serialLog = document.getElementById('serialLog');
+const dataString = document.getElementById('dataString');
+const handBadge = document.getElementById('handBadge');
+const fpsCounter = document.getElementById('fpsCounter');
+
+// ============================================================
+//  ESTADO
+// ============================================================
+let port = null;
+let writer = null;
+let lastFingerState = '';
+let lastSentState = '';
+let lastFrameTime = performance.now();
+let frameCount = 0;
+
+// ============================================================
+//  LOG SERIAL
+// ============================================================
+function log(msg, type = '') {
+  const line = document.createElement('div');
+  line.className = type ? `log-${type}` : '';
+  line.textContent = `> ${msg}`;
+  serialLog.appendChild(line);
+  serialLog.scrollTop = serialLog.scrollHeight;
+}
+
+// ============================================================
+//  WEB SERIAL API
+// ============================================================
+btnConnect.addEventListener('click', async () => {
+  if (!('serial' in navigator)) {
+    log('Web Serial API não suportada. Use Chrome 89+.', 'err');
+    return;
+  }
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 9600 });
+    const textEncoder = new TextEncoderStream();
+    textEncoder.readable.pipeTo(port.writable);
+    writer = textEncoder.writable.getWriter();
+    setConnected(true);
+    log('Arduino conectado! Baud: 9600', 'ok');
+    readSerial();
+  } catch (e) {
+    log('Erro: ' + e.message, 'err');
+  }
+});
+
+btnDisconnect.addEventListener('click', async () => {
+  try {
+    if (writer) { await writer.close(); writer = null; }
+    if (port) { await port.close(); port = null; }
+  } catch(e) {}
+  setConnected(false);
+  log('Desconectado.', '');
+});
+
+function setConnected(v) {
+  statusDot.className = 'status-dot ' + (v ? 'connected' : '');
+  statusLabel.textContent = v ? 'Conectado' : 'Desconectado';
+  btnConnect.disabled = v;
+  btnDisconnect.disabled = !v;
+}
+
+async function readSerial() {
+  try {
+    const decoder = new TextDecoderStream();
+    port.readable.pipeTo(decoder.writable);
+    const reader = decoder.readable.getReader();
+    let buffer = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      const lines = buffer.split('\n');
+      buffer = lines.pop();
+      for (const line of lines) {
+        const t = line.trim();
+        if (t) log(t, t.startsWith('OK') ? 'ok' : '');
+      }
+    }
+  } catch(e) { log('Serial encerrado.', 'dim'); }
+}
+
+async function sendToArduino(state) {
+  if (!writer || state === lastSentState) return;
+  try {
+    await writer.write(state + '\n');
+    lastSentState = state;
+  } catch(e) {
+    log('Erro ao enviar: ' + e.message, 'err');
+  }
+}
+
+// ============================================================
+//  DETECÇÃO DE DEDOS (MediaPipe Hands)
+// ============================================================
+// Índices dos landmarks dos tips de cada dedo
+const FINGER_TIPS  = [4, 8, 12, 16, 20];
+const FINGER_MCP   = [2, 5, 9, 13, 17];  // base dos dedos
+
+function isFingerUp(landmarks, finger) {
+  if (finger === 0) {
+    // Polegar: compara X (horizontal)
+    return landmarks[4].x < landmarks[3].x;
+  }
+  // Demais: tip acima do pip (Y menor = mais alto)
+  return landmarks[FINGER_TIPS[finger]].y < landmarks[FINGER_TIPS[finger] - 2].y;
+}
+
+function updateUI(fingerState) {
+  const bits = fingerState.split('');
+  let display = '';
+  bits.forEach((b, i) => {
+    const led = document.getElementById(`led${i}`);
+    const bit = document.getElementById(`bit${i}`);
+    const on = b === '1';
+    led.classList.toggle('on', on);
+    bit.classList.toggle('on', on);
+    bit.textContent = b;
+    display += b + ' ';
+  });
+  dataString.textContent = display.trim();
+}
+
+// ============================================================
+//  DESENHO DOS LANDMARKS
+// ============================================================
+const CONNECTIONS = [
+  [0,1],[1,2],[2,3],[3,4],
+  [0,5],[5,6],[6,7],[7,8],
+  [5,9],[9,10],[10,11],[11,12],
+  [9,13],[13,14],[14,15],[15,16],
+  [13,17],[17,18],[18,19],[19,20],
+  [0,17]
+];
+
+const FINGER_COLORS = ['#ff6b6b','#ffd93d','#6bcb77','#4d96ff','#c77dff'];
+
+function drawHand(landmarks, w, h) {
+  // Conexões
+  ctx.strokeStyle = 'rgba(0,255,224,0.35)';
+  ctx.lineWidth = 2;
+  for (const [a, b] of CONNECTIONS) {
+    ctx.beginPath();
+    ctx.moveTo(landmarks[a].x * w, landmarks[a].y * h);
+    ctx.lineTo(landmarks[b].x * w, landmarks[b].y * h);
+    ctx.stroke();
+  }
+
+  // Pontos (tips coloridos)
+  landmarks.forEach((lm, idx) => {
+    const x = lm.x * w, y = lm.y * h;
+    const tipIdx = FINGER_TIPS.indexOf(idx);
+    const color = tipIdx >= 0 ? FINGER_COLORS[tipIdx] : 'rgba(0,255,224,0.6)';
+    const radius = tipIdx >= 0 ? 7 : 4;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = color;
+    ctx.fill();
+    if (tipIdx >= 0) {
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
+  });
+}
+
+// ============================================================
+//  MEDIAPIPE HANDS
+// ============================================================
+const hands = new Hands({
+  locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+});
+
+hands.setOptions({
+  maxNumHands: 1,
+  modelComplexity: 1,
+  minDetectionConfidence: 0.7,
+  minTrackingConfidence: 0.6,
+});
+
+hands.onResults((results) => {
+  // Atualiza canvas
+  canvasEl.width  = videoEl.videoWidth  || canvasEl.offsetWidth;
+  canvasEl.height = videoEl.videoHeight || canvasEl.offsetHeight;
+  const w = canvasEl.width, h = canvasEl.height;
+
+  ctx.clearRect(0, 0, w, h);
+
+  // FPS
+  frameCount++;
+  const now = performance.now();
+  if (now - lastFrameTime >= 1000) {
+    fpsCounter.textContent = `${frameCount} fps`;
+    frameCount = 0;
+    lastFrameTime = now;
+  }
+
+  if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+    const n = results.multiHandLandmarks.length;
+    handBadge.textContent = `✋ ${n} mão${n > 1 ? 's' : ''}`;
+
+    const lm = results.multiHandLandmarks[0];
+    drawHand(lm, w, h);
+
+    // Detecta dedos
+    let state = '';
+    for (let i = 0; i < 5; i++) {
+      state += isFingerUp(lm, i) ? '1' : '0';
+    }
+
+    if (state !== lastFingerState) {
+      lastFingerState = state;
+      updateUI(state);
+      sendToArduino(state);
+    }
+  } else {
+    handBadge.textContent = '✋ 0 mão';
+    if (lastFingerState !== '00000') {
+      lastFingerState = '00000';
+      updateUI('00000');
+      sendToArduino('00000');
+    }
+  }
+});
+
+// ============================================================
+//  CÂMERA
+// ============================================================
+async function startCamera() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }
+    });
+    videoEl.srcObject = stream;
+    await new Promise(r => videoEl.onloadedmetadata = r);
+    overlay.classList.add('hidden');
+
+    const camera = new Camera(videoEl, {
+      onFrame: async () => { await hands.send({ image: videoEl }); },
+      width: 640, height: 480
+    });
+    camera.start();
+  } catch (e) {
+    overlay.innerHTML = `<span style="color:var(--accent2)">⚠ Câmera negada<br><small>${e.message}</small></span>`;
+  }
+}
+
+startCamera();
+</script>
+</body>
+</html>
